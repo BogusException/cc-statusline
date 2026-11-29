@@ -1,6 +1,6 @@
 # cc-statusline
 
-A Claude Code statusline script. It shows the model, the arkitekton model-advisor state, context use, cost, tokens, cache, and timing. Rows wrap between values to fit the terminal width.
+A Claude Code statusline script. It shows the model, the arkitekton model-advisor state, context use, cost, what arkitekton saved this session, tokens, cache, and timing. Rows wrap between values to fit the terminal width.
 
 ## Install
 

@@ -269,6 +269,25 @@ else
   ARK_PLAIN="ark:${ARCHITEKTON_MODEL}->${LIVE_FAMILY,,}"; ARK_COLOR="${YELLOW}${ARK_PLAIN}${RESET}"
 fi
 
+# --- arkitekton savings ---
+# arkitekton's Stop hook rewrites a small state file after every turn: what this session cost
+# and what the same tokens would have cost at the baseline model. Off with CC_STATUSLINE_SAVINGS=off
+# or the file ~/.claude/statusline-no-savings.
+SAVINGS_PLAIN=""; SAVINGS_COLOR=""
+if [ "${CC_STATUSLINE_SAVINGS:-on}" != "off" ] && [ ! -e "$HOME/.claude/statusline-no-savings" ] && [ -n "$SESSION_ID" ]; then
+  _state="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/architekton/state/session-${SESSION_ID}.json"
+  if [ -r "$_state" ]; then
+    _saved=$(jq -r '.saved_usd // empty' "$_state" 2>/dev/null)
+    if [ -n "$_saved" ]; then
+      if awk -v s="$_saved" 'BEGIN{exit !(s >= 0)}'; then
+        SAVINGS_PLAIN=$(printf 'saved $%.2f' "$_saved"); SAVINGS_COLOR="${GREEN}${SAVINGS_PLAIN}${RESET}"
+      else
+        SAVINGS_PLAIN=$(printf 'extra $%.2f' "${_saved#-}"); SAVINGS_COLOR="${RED}${SAVINGS_PLAIN}${RESET}"
+      fi
+    fi
+  fi
+fi
+
 # --- Output ---
 
 # Blank line to absorb one-time informational messages (e.g. "switched from npm to native installer")
@@ -285,6 +304,7 @@ seg "$DIR"
 CTX_PLAIN="[${BAR}] ${PCT}% used, ${REMAINING_FMT} left of ${CTX_SIZE_FMT}"
 seg "$CTX_PLAIN" "${BAR_COLOR}[${BAR}]${RESET}${WHITE} ${PCT}% used, ${REMAINING_FMT} left of ${CTX_SIZE_FMT}${RESET}"
 seg "$COST_FMT" "${YELLOW}${COST_FMT}${RESET}"
+if [ -n "$SAVINGS_PLAIN" ]; then seg "$SAVINGS_PLAIN" "$SAVINGS_COLOR"; fi
 if [ "$PCT" -ge "$WARN_PCT" ]; then seg ">${WARN_TOKENS_FMT}" "${RED}>${WARN_TOKENS_FMT}${RESET}"; fi
 if [ -n "$VIM_MODE" ]; then seg "[${VIM_MODE}]" "${MAGENTA}[${VIM_MODE}]${RESET}"; fi
 flush_segs

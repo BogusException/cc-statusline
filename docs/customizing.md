@@ -7,6 +7,8 @@
 | `CC_STATUSLINE_COLS` | Environment | Forces the width used for wrapping. |
 | `CC_STATUSLINE_DEBUG=1` | Environment | Logs the detected width and its source to `~/.claude/statusline-debug.log`. |
 | `~/.claude/statusline-debug` | Empty file | Same as `CC_STATUSLINE_DEBUG=1`. Use it when you cannot change the environment. Delete the file when you are done. |
+| `CC_STATUSLINE_SAVINGS=off` | Environment | Hides the `saved $N` field. It shows what arkitekton saved this session against the baseline model, read from the state file arkitekton writes after every turn. `extra $N` in red means the session cost more than the baseline. |
+| `~/.claude/statusline-no-savings` | Empty file | Same as `CC_STATUSLINE_SAVINGS=off`. |
 | `WARN_PCT` | Top of the script | Context percent where the red `>NNNk` flag appears. Default 90. |
 | `BAR_WIDTH` | Script, bar section | Width of the context bar. Default 20. |
 | `MAX_W` margin | Script, width section | Columns kept free at the right. Default 5. |

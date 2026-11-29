@@ -2,7 +2,7 @@
 
 ## 1. Overview
 
-cc-statusline is one bash script that Claude Code runs to draw its statusline. It reads a JSON object from stdin and prints a blank row plus content rows. The content rows show the model, the architekton model-advisor state, context use, cost, tokens, cache, and timing. Rows wrap between values so no value is cut when the window is narrow.
+cc-statusline is one bash script that Claude Code runs to draw its statusline. It reads a JSON object from stdin and prints a blank row plus content rows. The content rows show the model, the arkitekton model-advisor state, context use, cost, what arkitekton saved this session, tokens, cache, and timing. Rows wrap between values so no value is cut when the window is narrow.
 
 ## 2. Components
 
@@ -63,5 +63,5 @@ Each labelled value is one segment, for example `cache 1.0k w, 4.0k r (80.0%)`. 
 
 There are two groups, and each group packs on its own:
 
-- Group A: model, architekton indicator, version, session id, host, directory, context bar, cost, warning flags.
+- Group A: model, architekton indicator, version, session id, host, directory, context bar, cost, savings, warning flags. The savings value (`saved $N` or red `extra $N`) comes from a state file that arkitekton rewrites after every turn: `~/.claude/architekton/state/session-<session id>.json`.
 - Group B: tokens, context tokens, cache, up time, API time, tokens per second, price, line churn, clock.

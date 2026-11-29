@@ -5,6 +5,7 @@ The project has no version number. Entries use dates and commit ids.
 ## 2026-11-29
 
 - Public repository: https://github.com/BogusException/cc-statusline. `publish.sh` adds a sanitized snapshot commit to its `public` branch (allow-list, content scan, no-reply identity, push check). Only `public` may be pushed to GitHub (`.githooks/pre-push`). A public clone updates with `./update.sh` like any other.
+- New field `saved $N` (green) or `extra $N` (red): what arkitekton saved this session against the baseline model, read from the state file arkitekton rewrites after every turn. Off with `CC_STATUSLINE_SAVINGS=off` or the file `~/.claude/statusline-no-savings`. Needs arkitekton 0.6.0 or newer. The `ark:` source label is now short (`global`), set by arkitekton.
 - One update command: `update.sh` now does everything `upgrade.sh` did (fetch, fast-forward pull, smoke test, rollback, link repair). `upgrade.sh` is removed. The old list-only `update.sh` is gone. Docs follow.
 - Colors: green, yellow, red, cyan and magenta are now bold bright variants, and the clock is bold bright white. The ark field is bright green. The old codes looked dark and dull on dark themes. Docs: `docs/customizing.md` section 2.
 
