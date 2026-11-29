@@ -27,6 +27,6 @@
 
 - To keep the statusline to one row, delete the second `flush_segs` call and move the group B `seg` lines into group A. Rows still wrap.
 - To change the divider, edit `SEP_PLAIN` and `SEP_COLOR` together. They must have the same visible width.
-- To remove the architekton indicator, delete the `seg "$ARK_PLAIN" "$ARK_COLOR"` line.
+- To remove the arkitekton indicator, delete the `seg "$ARK_PLAIN" "$ARK_COLOR"` line.
 
 After any change, run `./install.sh`. It runs the smoke test. Because the installed file is a symlink to the repo, the change is live on the next redraw.

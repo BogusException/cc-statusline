@@ -256,17 +256,20 @@ flush_segs() {
   SEG_PLAIN=(); SEG_COLOR=()
 }
 
-# --- architekton indicator ---
-# The wrapper exports ARCHITEKTON_MODEL and ARCHITEKTON_SOURCE at session start.
-# Unset means the session did not start through the wrapper. A model mismatch
-# means the user switched models mid-session.
-if [ -z "${ARCHITEKTON_MODEL:-}" ]; then
+# --- arkitekton indicator ---
+# The wrapper exports ARKITEKTON_MODEL and ARKITEKTON_SOURCE at session start. Before arkitekton
+# 0.9.0 the names were spelled ARCHITEKTON_*; both are read so a session started by an old wrapper
+# still shows. Unset means the session did not start through the wrapper. A model mismatch means
+# the user switched models mid-session.
+ARK_MODEL="${ARKITEKTON_MODEL:-${ARCHITEKTON_MODEL:-}}"
+ARK_SOURCE="${ARKITEKTON_SOURCE:-${ARCHITEKTON_SOURCE:-}}"
+if [ -z "$ARK_MODEL" ]; then
   ARK_PLAIN="ark:off"; ARK_COLOR="${RED}${ARK_PLAIN}${RESET}"
-elif [[ "$MODEL_ID" == *"$ARCHITEKTON_MODEL"* || "$ARCHITEKTON_MODEL" == *"$MODEL_ID"* ]]; then
-  ARK_PLAIN="ark:${ARCHITEKTON_MODEL}(${ARCHITEKTON_SOURCE:-?})"; ARK_COLOR="${GREEN}${ARK_PLAIN}${RESET}"
+elif [[ "$MODEL_ID" == *"$ARK_MODEL"* || "$ARK_MODEL" == *"$MODEL_ID"* ]]; then
+  ARK_PLAIN="ark:${ARK_MODEL}(${ARK_SOURCE:-?})"; ARK_COLOR="${GREEN}${ARK_PLAIN}${RESET}"
 else
   LIVE_FAMILY="${MODEL_NAME%% *}"
-  ARK_PLAIN="ark:${ARCHITEKTON_MODEL}->${LIVE_FAMILY,,}"; ARK_COLOR="${YELLOW}${ARK_PLAIN}${RESET}"
+  ARK_PLAIN="ark:${ARK_MODEL}->${LIVE_FAMILY,,}"; ARK_COLOR="${YELLOW}${ARK_PLAIN}${RESET}"
 fi
 
 # --- arkitekton savings ---
@@ -275,7 +278,8 @@ fi
 # or the file ~/.claude/statusline-no-savings.
 SAVINGS_PLAIN=""; SAVINGS_COLOR=""
 if [ "${CC_STATUSLINE_SAVINGS:-on}" != "off" ] && [ ! -e "$HOME/.claude/statusline-no-savings" ] && [ -n "$SESSION_ID" ]; then
-  _state="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/architekton/state/session-${SESSION_ID}.json"
+  _state="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/arkitekton/state/session-${SESSION_ID}.json"
+  [ -r "$_state" ] || _state="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/architekton/state/session-${SESSION_ID}.json"
   if [ -r "$_state" ]; then
     _saved=$(jq -r '.saved_usd // empty' "$_state" 2>/dev/null)
     if [ -n "$_saved" ]; then

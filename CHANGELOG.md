@@ -2,6 +2,9 @@
 
 The project has no version number. Entries use dates and commit ids.
 
+## [Unreleased]
+- The arkitekton indicator reads `ARKITEKTON_MODEL` and `ARKITEKTON_SOURCE` and the `arkitekton/state` folder (arkitekton 0.9.0 renamed everything from the misspelled `architekton`). The old `ARCHITEKTON_*` names and folder are still read, so a session started by an old wrapper still shows.
+
 ## 2026-11-29
 
 - Public repository: https://github.com/BogusException/cc-statusline. `publish.sh` adds a sanitized snapshot commit to its `public` branch (allow-list, content scan, no-reply identity, push check). Only `public` may be pushed to GitHub (`.githooks/pre-push`). A public clone updates with `./update.sh` like any other.

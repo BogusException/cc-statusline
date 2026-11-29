@@ -13,13 +13,13 @@ cc-statusline is one bash script that Claude Code runs to draw its statusline. I
 | Update | Fetches, applies new commits, smoke test, rolls back on failure, repairs the link | `update.sh` |
 | Shared functions | `smoke_test`, `link_is_current`, `install_link` | `lib/common.sh` |
 | Sample input | Fixed JSON used by the smoke test and by manual checks | `tests/sample-input.json` |
-| Architekton wrapper (other project) | Exports `ARCHITEKTON_MODEL` and `ARCHITEKTON_SOURCE` before it starts `claude` | `arkitekton/src/architekton/hooks/claude-wrapper.sh` |
+| Arkitekton wrapper (other project) | Exports `ARKITEKTON_MODEL` and `ARKITEKTON_SOURCE` before it starts `claude` | `arkitekton/src/arkitekton/hooks/claude-wrapper.sh` |
 
 ## 3. Data flow
 
 1. Claude Code runs the command in `~/.claude/settings.json` (`statusLine.command`). It sends the session JSON on stdin and passes its own environment.
 2. The script extracts the fields with one `jq` call, then computes token, cache, time, price, and bar values.
-3. The script finds the terminal width (section 5) and builds the architekton indicator (section 6).
+3. The script finds the terminal width (section 5) and builds the arkitekton indicator (section 6).
 4. The script adds each labelled value as a segment and packs segments into rows (section 7).
 5. Claude Code draws the rows under the prompt.
 
@@ -34,7 +34,7 @@ The script runs again on every redraw. It keeps no state between runs.
 | `bc` | Command | Number formatting and ratios. |
 | `awk`, `ps`, `stty` | Commands | Width detection. |
 | `git` | Command | Installer update only. |
-| Architekton wrapper | Optional | Sets the two `ARCHITEKTON_*` variables. Without it the indicator shows `ark:off`. |
+| Arkitekton wrapper | Optional | Sets the two `ARKITEKTON_*` variables. Without it the indicator shows `ark:off`. |
 
 ## 5. Width detection
 
@@ -47,9 +47,9 @@ Claude Code starts the script with no controlling terminal, so `/dev/tty` cannot
 
 The row limit is the width minus 5. Claude Code indents the statusline by 2 columns and cuts a row with an ellipsis past column width minus 4. This was measured at 80 columns.
 
-## 6. Architekton indicator
+## 6. Arkitekton indicator
 
-The wrapper exports `ARCHITEKTON_MODEL` and `ARCHITEKTON_SOURCE`. The script compares the model it picked with the live model ID in the JSON.
+The wrapper exports `ARKITEKTON_MODEL` and `ARKITEKTON_SOURCE`. The script compares the model it picked with the live model ID in the JSON.
 
 | State | Display | Meaning |
 |-------|---------|---------|
@@ -63,5 +63,5 @@ Each labelled value is one segment, for example `cache 1.0k w, 4.0k r (80.0%)`. 
 
 There are two groups, and each group packs on its own:
 
-- Group A: model, architekton indicator, version, session id, host, directory, context bar, cost, savings, warning flags. The savings value (`saved $N` or red `extra $N`) comes from a state file that arkitekton rewrites after every turn: `~/.claude/architekton/state/session-<session id>.json`.
+- Group A: model, arkitekton indicator, version, session id, host, directory, context bar, cost, savings, warning flags. The savings value (`saved $N` or red `extra $N`) comes from a state file that arkitekton rewrites after every turn: `~/.claude/arkitekton/state/session-<session id>.json`.
 - Group B: tokens, context tokens, cache, up time, API time, tokens per second, price, line churn, clock.

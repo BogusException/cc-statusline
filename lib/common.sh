@@ -8,7 +8,7 @@ SAMPLE="$REPO/tests/sample-input.json"
 smoke_test() {
   local out
   bash -n "$SRC" || return 1
-  out="$(env -u ARCHITEKTON_MODEL bash "$SRC" <"$SAMPLE" 2>&1)" || return 1
+  out="$(env -u ARKITEKTON_MODEL -u ARCHITEKTON_MODEL bash "$SRC" <"$SAMPLE" 2>&1)" || return 1
   [[ "$out" == *"ark:off"* ]] || return 1
 }
 
