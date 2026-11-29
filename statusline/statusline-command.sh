@@ -304,7 +304,29 @@ seg "$ARK_PLAIN" "$ARK_COLOR"
 seg "v${VERSION}"
 seg "sid:${SESSION_SHORT}"
 seg "$HOST" "${YELLOW}${BOLD}${HOST}${RESET}"
-seg "$DIR"
+# Project version next to the folder name: MAJOR.MINOR.PATCH+SHORTHASH (SemVer build metadata).
+# Source: pyproject.toml, package.json, VERSION, then the newest CHANGELOG.md heading. Hash: git, 7 chars.
+PROJ_ROOT="${PROJECT_DIR:-$CWD}"
+PROJ_VER=""
+if [ -n "$PROJ_ROOT" ] && [ -d "$PROJ_ROOT" ]; then
+  if [ -r "$PROJ_ROOT/pyproject.toml" ]; then
+    PROJ_VER=$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$PROJ_ROOT/pyproject.toml" | head -1)
+  fi
+  if [ -z "$PROJ_VER" ] && [ -r "$PROJ_ROOT/package.json" ]; then
+    PROJ_VER=$(jq -r '.version // empty' "$PROJ_ROOT/package.json" 2>/dev/null)
+  fi
+  if [ -z "$PROJ_VER" ] && [ -r "$PROJ_ROOT/VERSION" ]; then
+    PROJ_VER=$(head -1 "$PROJ_ROOT/VERSION")
+  fi
+  if [ -z "$PROJ_VER" ] && [ -r "$PROJ_ROOT/CHANGELOG.md" ]; then
+    PROJ_VER=$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' "$PROJ_ROOT/CHANGELOG.md" | head -1)
+  fi
+  if [ -n "$PROJ_VER" ]; then
+    PROJ_SHA=$(git -C "$PROJ_ROOT" rev-parse --short=7 HEAD 2>/dev/null)
+    PROJ_VER="v${PROJ_VER}${PROJ_SHA:+"+$PROJ_SHA"}"
+  fi
+fi
+if [ -n "$PROJ_VER" ]; then seg "$DIR $PROJ_VER"; else seg "$DIR"; fi
 CTX_PLAIN="[${BAR}] ${PCT}% used, ${REMAINING_FMT} left of ${CTX_SIZE_FMT}"
 seg "$CTX_PLAIN" "${BAR_COLOR}[${BAR}]${RESET}${WHITE} ${PCT}% used, ${REMAINING_FMT} left of ${CTX_SIZE_FMT}${RESET}"
 seg "$COST_FMT" "${YELLOW}${COST_FMT}${RESET}"

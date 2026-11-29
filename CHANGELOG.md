@@ -3,6 +3,7 @@
 The project has no version number. Entries use dates and commit ids.
 
 ## [Unreleased]
+- The folder name now carries the project version: `arkitekton v0.10.2+742687c`. The number comes from pyproject.toml, package.json, VERSION or the newest CHANGELOG.md heading, and the hash is the 7-character abbreviated git commit. Shown only when the project has a version.
 - The arkitekton indicator reads `ARKITEKTON_MODEL` and `ARKITEKTON_SOURCE` and the `arkitekton/state` folder (arkitekton 0.9.0 renamed everything from the misspelled `architekton`). The old `ARCHITEKTON_*` names and folder are still read, so a session started by an old wrapper still shows.
 
 ## 2026-11-29
