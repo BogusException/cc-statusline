@@ -1,0 +1,306 @@
+#!/bin/bash
+# --- Configuration ---
+# Context warning threshold: flag appears when usage exceeds this % of window.
+# Adapts automatically to the active model's context window size.
+WARN_PCT=90
+
+export PATH="$HOME/.local/bin:$PATH"   # works on any host
+
+input=$(cat)
+
+# --- Extract all fields with a single jq call ---
+eval "$(echo "$input" | jq -r '
+  @sh "MODEL_NAME=\(.model.display_name // "Unknown")",
+  @sh "MODEL_ID=\(.model.id // "")",
+  @sh "CWD=\(.workspace.current_dir // "")",
+  @sh "PROJECT_DIR=\(.workspace.project_dir // "")",
+  @sh "VERSION=\(.version // "?")",
+  @sh "SESSION_ID=\(.session_id // "")",
+  @sh "COST=\(.cost.total_cost_usd // 0)",
+  @sh "PCT_RAW=\(.context_window.used_percentage // 0)",
+  @sh "REM_PCT_RAW=\(.context_window.remaining_percentage // 100)",
+  @sh "DURATION_MS=\(.cost.total_duration_ms // 0)",
+  @sh "API_MS=\(.cost.total_api_duration_ms // 0)",
+  @sh "LINES_ADDED=\(.cost.total_lines_added // 0)",
+  @sh "LINES_REMOVED=\(.cost.total_lines_removed // 0)",
+  @sh "CACHE_WRITTEN=\(.context_window.current_usage.cache_creation_input_tokens // 0)",
+  @sh "CACHE_READ=\(.context_window.current_usage.cache_read_input_tokens // 0)",
+  @sh "CUR_INPUT=\(.context_window.current_usage.input_tokens // 0)",
+  @sh "CUR_OUTPUT=\(.context_window.current_usage.output_tokens // 0)",
+  @sh "TOTAL_INPUT=\(.context_window.total_input_tokens // 0)",
+  @sh "TOTAL_OUTPUT=\(.context_window.total_output_tokens // 0)",
+  @sh "CTX_SIZE=\(.context_window.context_window_size // 200000)",
+  @sh "EXCEEDS_200K=\(.exceeds_200k_tokens // false)",
+  @sh "VIM_MODE=\(.vim.mode // "")"
+' | tr '\n' ';')"
+
+# --- Real Claude Code version (JSON .version lags after `claude update`) ---
+for _pkg in "$HOME"/.nvm/versions/node/*/lib/node_modules/@anthropic-ai/claude-code/package.json; do
+  [[ -f "$_pkg" ]] || continue
+  _v=$(jq -r '.version // empty' "$_pkg" 2>/dev/null)
+  [[ -n "$_v" ]] && VERSION="$_v" && break
+done
+
+# --- Derived values ---
+DIR="${CWD##*\\}"; DIR="${DIR##*/}"
+PCT=$(printf '%.0f' "$PCT_RAW")
+SESSION_SHORT="${SESSION_ID:0:8}"
+HOST=$(hostname -s 2>/dev/null || hostname)   # host this session runs on (evaluated live)
+
+# --- Number formatting helper (28.9k, 1.2M) ---
+fmt_num() {
+  local n=$1
+  if [ "$n" -ge 1000000 ] 2>/dev/null; then
+    printf '%.1fM' "$(echo "scale=2; $n / 1000000" | bc)"
+  elif [ "$n" -ge 1000 ] 2>/dev/null; then
+    printf '%.1fk' "$(echo "scale=2; $n / 1000" | bc)"
+  else
+    printf '%d' "$n"
+  fi
+}
+
+# --- Date/time ---
+NOW=$(date '+%Y-%m-%d %H:%M:%S')
+
+# --- Pricing table (per 1M tokens, input / output) ---
+# Specific version matches first; family fallbacks catch unversioned IDs.
+case "$MODEL_ID" in
+  # -- Claude 5.x family --
+  *opus*5-5*|*opus-5-5*)       PRICE_IN="4.00";  PRICE_OUT="20.00" ;;
+  *opus*5*|*opus-5*)           PRICE_IN="5.00";  PRICE_OUT="25.00" ;;
+  *sonnet*5*|*sonnet-5*)       PRICE_IN="2.00";  PRICE_OUT="10.00" ;;
+  *fable*5*|*fable-5*)         PRICE_IN="10.00"; PRICE_OUT="50.00" ;;
+  *mythos*5*|*mythos-5*)       PRICE_IN="10.00"; PRICE_OUT="50.00" ;;
+  # -- Claude 4.x family --
+  *opus*4-8*|*opus-4-8*)       PRICE_IN="5.00";  PRICE_OUT="25.00" ;;
+  *opus*4-7*|*opus-4-7*)       PRICE_IN="5.00";  PRICE_OUT="25.00" ;;
+  *opus*4-6*|*opus-4-6*)       PRICE_IN="5.00";  PRICE_OUT="25.00" ;;
+  *opus*4*)                    PRICE_IN="5.00";  PRICE_OUT="25.00" ;;
+  *sonnet*4-6*|*sonnet-4-6*)   PRICE_IN="3.00";  PRICE_OUT="15.00" ;;
+  *sonnet*4*)                  PRICE_IN="3.00";  PRICE_OUT="15.00" ;;
+  *haiku*4-5*|*haiku-4-5*)     PRICE_IN="1.00";  PRICE_OUT="5.00"  ;;
+  *haiku*4*)                   PRICE_IN="1.00";  PRICE_OUT="5.00"  ;;
+  # -- Claude 3.7 family --
+  *3-7*sonnet*|*sonnet*3-7*)   PRICE_IN="3.00";  PRICE_OUT="15.00" ;;
+  # -- Claude 3.5 family (legacy) --
+  *3-5*sonnet*|*sonnet*3-5*)   PRICE_IN="3.00";  PRICE_OUT="15.00" ;;
+  *3-5*haiku*|*haiku*3-5*)     PRICE_IN="0.80";  PRICE_OUT="4.00"  ;;
+  # -- Claude 3 family (legacy) --
+  *claude-3*opus*|*opus*3*)    PRICE_IN="15.00"; PRICE_OUT="75.00" ;;
+  *claude-3*sonnet*|*sonnet*3*) PRICE_IN="3.00"; PRICE_OUT="15.00" ;;
+  *claude-3*haiku*|*haiku*3*)  PRICE_IN="0.25";  PRICE_OUT="1.25"  ;;
+  # -- Internal/special models (generic) --
+  *fable*|*mythos*)            PRICE_IN="10.00"; PRICE_OUT="50.00" ;;
+  # -- Generic family fallbacks --
+  *opus*)                      PRICE_IN="5.00";  PRICE_OUT="25.00" ;;
+  *sonnet*)                    PRICE_IN="3.00";  PRICE_OUT="15.00" ;;
+  *haiku*)                     PRICE_IN="1.00";  PRICE_OUT="5.00"  ;;
+  *)                           PRICE_IN="3.00";  PRICE_OUT="15.00" ;;
+esac
+
+# --- Token math ---
+TOTAL_TOKENS=$((TOTAL_INPUT + TOTAL_OUTPUT))
+TOTAL_TOKENS_FMT=$(fmt_num "$TOTAL_TOKENS")
+CTX_SIZE_FMT=$(fmt_num "$CTX_SIZE")
+REMAINING_TOKENS=$((CTX_SIZE * (100 - PCT) / 100))
+REMAINING_FMT=$(fmt_num "$REMAINING_TOKENS")
+
+# --- Cache hit ratio ---
+CACHE_TOTAL=$((CACHE_WRITTEN + CACHE_READ))
+if [ "$CACHE_TOTAL" -gt 0 ] 2>/dev/null; then
+  CACHE_HIT_PCT=$(echo "scale=1; $CACHE_READ * 100 / $CACHE_TOTAL" | bc)
+else
+  CACHE_HIT_PCT="0.0"
+fi
+
+# --- Output tokens/sec ---
+if [ "$API_MS" -gt 0 ] 2>/dev/null; then
+  TOK_PER_SEC=$(echo "scale=1; $TOTAL_OUTPUT * 1000 / $API_MS" | bc)
+else
+  TOK_PER_SEC="--"
+fi
+
+# --- API time ratio ---
+if [ "$DURATION_MS" -gt 0 ] 2>/dev/null; then
+  API_RATIO=$(echo "scale=0; $API_MS * 100 / $DURATION_MS" | bc)
+else
+  API_RATIO="0"
+fi
+
+# --- Context bar (20-char wide) ---
+BAR_WIDTH=20
+FILLED=$((PCT * BAR_WIDTH / 100))
+[ "$FILLED" -gt "$BAR_WIDTH" ] && FILLED=$BAR_WIDTH
+EMPTY=$((BAR_WIDTH - FILLED))
+BAR=""
+for ((i=0; i<FILLED; i++)); do BAR="${BAR}="; done
+for ((i=0; i<EMPTY; i++)); do BAR="${BAR}-"; done
+
+# --- Elapsed time ---
+DURATION_S=$((DURATION_MS / 1000))
+MINS=$((DURATION_S / 60))
+SECS=$((DURATION_S % 60))
+ELAPSED=$(printf '%dm %02ds' "$MINS" "$SECS")
+
+# --- API time ---
+API_S=$((API_MS / 1000))
+API_MINS=$((API_S / 60))
+API_SECS=$((API_S % 60))
+API_ELAPSED=$(printf '%dm %02ds' "$API_MINS" "$API_SECS")
+
+# --- Cost ---
+COST_FMT=$(printf '$%.2f' "$COST")
+
+# --- Formatted numbers ---
+CACHE_W_FMT=$(fmt_num "$CACHE_WRITTEN")
+CACHE_R_FMT=$(fmt_num "$CACHE_READ")
+TOTAL_IN_FMT=$(fmt_num "$TOTAL_INPUT")
+TOTAL_OUT_FMT=$(fmt_num "$TOTAL_OUTPUT")
+CUR_IN_FMT=$(fmt_num "$CUR_INPUT")
+CUR_OUT_FMT=$(fmt_num "$CUR_OUTPUT")
+
+# --- Colors (optimized for dark backgrounds) ---
+# Bright variants (9x) with bold for the warm colors: the plain 31/32/33 codes render as
+# dull dark red, green and brown-orange on most dark themes.
+CYAN='\033[1;96m'
+GREEN='\033[1;92m'
+YELLOW='\033[1;93m'
+RED='\033[1;91m'
+MAGENTA='\033[1;95m'
+WHITE='\033[97m'  # Bright white for plain text on dark backgrounds
+GREY='\033[1;97m' # Timestamp: bold bright white (plain grey reads as dark on most themes)
+BOLD='\033[1m'
+RESET='\033[0m'
+
+if [ "$PCT" -ge 90 ]; then BAR_COLOR="$RED"
+elif [ "$PCT" -ge 70 ]; then BAR_COLOR="$YELLOW"
+else BAR_COLOR="$GREEN"
+fi
+
+# --- Warning flags (model-aware) ---
+# Compute the token threshold from WARN_PCT and actual context window size.
+# Opus 1M at 80% = 800k; Sonnet/Haiku 200k at 80% = 160k.
+WARN_TOKENS=$((CTX_SIZE * WARN_PCT / 100))
+WARN_TOKENS_FMT=$(fmt_num "$WARN_TOKENS")
+FLAGS=""
+if [ "$PCT" -ge "$WARN_PCT" ]; then
+  FLAGS="${RED}>${WARN_TOKENS_FMT}${RESET} "
+fi
+if [ -n "$VIM_MODE" ]; then
+  FLAGS="${FLAGS}${MAGENTA}[${VIM_MODE}]${RESET} "
+fi
+
+# --- Terminal width ---
+# Claude Code runs the statusline with no controlling terminal, so /dev/tty fails and
+# the COLUMNS it passes can be stale after a resize. Walk up the process tree to the
+# first ancestor that owns a pts device and ask that device for its size.
+# tput is skipped on purpose: without a tty it reports a bogus 80.
+ancestor_tty() {
+  local p=$$ t
+  while [ "$p" -gt 1 ]; do
+    t="$(ps -o tty= -p "$p" 2>/dev/null | tr -d ' ')"
+    if [ -n "$t" ] && [ "$t" != "?" ]; then echo "$t"; return 0; fi
+    p="$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ')"
+    [ -z "$p" ] && return 1
+  done
+  return 1
+}
+
+COLS=""
+COLS_SRC=""
+if [ -n "${CC_STATUSLINE_COLS:-}" ]; then
+  COLS="$CC_STATUSLINE_COLS"; COLS_SRC="override"
+else
+  TTY_DEV="$(ancestor_tty)"
+  if [ -n "$TTY_DEV" ] && [ -r "/dev/$TTY_DEV" ]; then
+    COLS="$({ stty size <"/dev/$TTY_DEV"; } 2>/dev/null | awk '{print $2}')"
+    [ -n "$COLS" ] && COLS_SRC="ancestor:$TTY_DEV"
+  fi
+  if [ -z "$COLS" ] && [ -n "${COLUMNS:-}" ]; then COLS="$COLUMNS"; COLS_SRC="COLUMNS"; fi
+fi
+if ! [[ "$COLS" =~ ^[0-9]+$ ]] || [ "$COLS" -lt 20 ]; then COLS=120; COLS_SRC="default"; fi
+# Claude Code indents the statusline 2 columns and truncates with an ellipsis past col-4 (measured at 80 cols), so keep a 5 column margin.
+MAX_W=$((COLS - 5))
+
+if [ -n "${CC_STATUSLINE_DEBUG:-}" ] || [ -e "$HOME/.claude/statusline-debug" ]; then
+  printf '%s cols=%s src=%s COLUMNS=%s\n' "$(date -Is)" "$COLS" "$COLS_SRC" "${COLUMNS:-}" >>"$HOME/.claude/statusline-debug.log" 2>/dev/null
+fi
+
+# --- Segment packing ---
+# Each segment is one labelled value. A row breaks only between segments, at a " | "
+# divider, so no value is ever cut in half.
+SEP_PLAIN=" | "
+SEP_COLOR="${WHITE} | ${RESET}"
+SEG_PLAIN=()
+SEG_COLOR=()
+
+seg() { SEG_PLAIN+=("$1"); SEG_COLOR+=("${2:-${WHITE}$1${RESET}}"); }
+
+flush_segs() {
+  local line="" plain_len=0 i add
+  for ((i = 0; i < ${#SEG_PLAIN[@]}; i++)); do
+    add=${#SEG_PLAIN[i]}
+    if [ -n "$line" ] && [ $((plain_len + ${#SEP_PLAIN} + add)) -gt "$MAX_W" ]; then
+      printf '%b\n' "$line"
+      line=""; plain_len=0
+    fi
+    if [ -n "$line" ]; then
+      line="${line}${SEP_COLOR}${SEG_COLOR[i]}"
+      plain_len=$((plain_len + ${#SEP_PLAIN} + add))
+    else
+      line="${SEG_COLOR[i]}"
+      plain_len=$add
+    fi
+  done
+  [ -n "$line" ] && printf '%b\n' "$line"
+  SEG_PLAIN=(); SEG_COLOR=()
+}
+
+# --- architekton indicator ---
+# The wrapper exports ARCHITEKTON_MODEL and ARCHITEKTON_SOURCE at session start.
+# Unset means the session did not start through the wrapper. A model mismatch
+# means the user switched models mid-session.
+if [ -z "${ARCHITEKTON_MODEL:-}" ]; then
+  ARK_PLAIN="ark:off"; ARK_COLOR="${RED}${ARK_PLAIN}${RESET}"
+elif [[ "$MODEL_ID" == *"$ARCHITEKTON_MODEL"* || "$ARCHITEKTON_MODEL" == *"$MODEL_ID"* ]]; then
+  ARK_PLAIN="ark:${ARCHITEKTON_MODEL}(${ARCHITEKTON_SOURCE:-?})"; ARK_COLOR="${GREEN}${ARK_PLAIN}${RESET}"
+else
+  LIVE_FAMILY="${MODEL_NAME%% *}"
+  ARK_PLAIN="ark:${ARCHITEKTON_MODEL}->${LIVE_FAMILY,,}"; ARK_COLOR="${YELLOW}${ARK_PLAIN}${RESET}"
+fi
+
+# --- Output ---
+
+# Blank line to absorb one-time informational messages (e.g. "switched from npm to native installer")
+# that Claude Code prints before the statusline, which would otherwise truncate the last line.
+printf "\n"
+
+# Group A: identity, architekton state, context, cost
+seg "[${MODEL_NAME}]" "${CYAN}${BOLD}[${MODEL_NAME}]${RESET}"
+seg "$ARK_PLAIN" "$ARK_COLOR"
+seg "v${VERSION}"
+seg "sid:${SESSION_SHORT}"
+seg "$HOST" "${YELLOW}${BOLD}${HOST}${RESET}"
+seg "$DIR"
+CTX_PLAIN="[${BAR}] ${PCT}% used, ${REMAINING_FMT} left of ${CTX_SIZE_FMT}"
+seg "$CTX_PLAIN" "${BAR_COLOR}[${BAR}]${RESET}${WHITE} ${PCT}% used, ${REMAINING_FMT} left of ${CTX_SIZE_FMT}${RESET}"
+seg "$COST_FMT" "${YELLOW}${COST_FMT}${RESET}"
+if [ "$PCT" -ge "$WARN_PCT" ]; then seg ">${WARN_TOKENS_FMT}" "${RED}>${WARN_TOKENS_FMT}${RESET}"; fi
+if [ -n "$VIM_MODE" ]; then seg "[${VIM_MODE}]" "${MAGENTA}[${VIM_MODE}]${RESET}"; fi
+flush_segs
+
+# Group B: tokens, cache, timing, pricing, churn, clock
+seg "tok: ${TOTAL_IN_FMT} in + ${TOTAL_OUT_FMT} out = ${TOTAL_TOKENS_FMT}" \
+    "${WHITE}tok: ${GREEN}${TOTAL_IN_FMT} in${RESET}${WHITE} + ${YELLOW}${TOTAL_OUT_FMT} out${RESET}${WHITE} = ${TOTAL_TOKENS_FMT}${RESET}"
+seg "ctx ${CUR_IN_FMT} in + ${CUR_OUT_FMT} out"
+seg "cache ${CACHE_W_FMT} w, ${CACHE_R_FMT} r (${CACHE_HIT_PCT}%)" \
+    "${WHITE}cache ${CACHE_W_FMT} w, ${CACHE_R_FMT} r (${CYAN}${CACHE_HIT_PCT}%${RESET}${WHITE})${RESET}"
+seg "up ${ELAPSED}"
+seg "api ${API_ELAPSED} (${API_RATIO}%)"
+seg "${TOK_PER_SEC} tok/s"
+seg "\$${PRICE_IN}/\$${PRICE_OUT} per 1M"
+if [ "$LINES_ADDED" -gt 0 ] || [ "$LINES_REMOVED" -gt 0 ]; then
+  seg "+${LINES_ADDED}/-${LINES_REMOVED}" "${GREEN}+${LINES_ADDED}${RESET}${WHITE}/${RESET}${RED}-${LINES_REMOVED}${RESET}"
+fi
+seg "$NOW" "${GREY}${NOW}${RESET}"
+flush_segs
