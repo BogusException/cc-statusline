@@ -3,6 +3,12 @@
 The project has no version number. Entries use dates and commit ids.
 
 ## [Unreleased]
+- Rows fill across both groups. Group A and group B were packed separately, so a forced break fell between them and left short rows (`cost` alone, then `$2.00/$10.00 per 1M`). Now one stream fills each row up to the width and breaks only at a ` | ` divider. A resize re-packs it.
+- The label names the project the session started in and never follows `cd`. Inside it, a ` > ` barrier shows the cwd relative to the project root (`cc-statusline > statusline`). Outside it, the barrier shows the absolute path in red (`cc-statusline > ~/Projects/other`), because the session's rules and memory still come from the start project. Before this, the label showed only the cwd's folder name.
+- Savings label names its baseline: `vs opus saved $N` (or `vs opus extra $N`), read from the state file. It replaces `saved $N` so the figure reads as a counterfactual, not money kept.
+- `CC_STATUSLINE_TRACE=/path/file.tsv` logs a row each time the session cost changes. `tests/cost-trace-check.sh` checks each cost step against its tokens and the statusline price table. `tests/cost-trace-test.sh` runs fixed snapshots across a model switch through it.
+- The `up` and `api` durations switch units as they grow: `49m 38s` under an hour, `1h 0m` under a day, `1d` or `1d 5h` from a day. They were minutes-only (`2978m 07s`).
+- Cost is labelled `cost $N`. The savings field follows it in the same segment as `cost $N · vs opus saved $N` (or `· vs opus extra $N` in red), so a row break cannot split the pair.
 - The folder name now carries the project's own version and commit, read live on every refresh (format: `NAME vMAJOR.MINOR.PATCH+SHORTHASH`). The number comes from pyproject.toml, package.json, VERSION or the newest CHANGELOG.md heading, and the hash is the 7-character abbreviated git commit. Shown only when the project has a version.
 - The arkitekton indicator reads `ARKITEKTON_MODEL` and `ARKITEKTON_SOURCE` and the `arkitekton/state` folder (arkitekton 0.9.0 renamed everything from the misspelled `architekton`). The old `ARCHITEKTON_*` names and folder are still read, so a session started by an old wrapper still shows.
 

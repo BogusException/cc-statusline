@@ -42,7 +42,6 @@ for _pkg in "$HOME"/.nvm/versions/node/*/lib/node_modules/@anthropic-ai/claude-c
 done
 
 # --- Derived values ---
-DIR="${CWD##*\\}"; DIR="${DIR##*/}"
 PCT=$(printf '%.0f' "$PCT_RAW")
 SESSION_SHORT="${SESSION_ID:0:8}"
 HOST=$(hostname -s 2>/dev/null || hostname)   # host this session runs on (evaluated live)
@@ -98,6 +97,18 @@ case "$MODEL_ID" in
   *)                           PRICE_IN="3.00";  PRICE_OUT="15.00" ;;
 esac
 
+# --- Cost trace (opt-in, for checking cost math) ---
+# With CC_STATUSLINE_TRACE=/path/file.tsv, a row is appended each time the session cost changes.
+# Columns: time, session, model id, total cost, last call input, output, cache read, cache write.
+# tests/cost-trace-check.sh reads this file.
+if [ -n "${CC_STATUSLINE_TRACE:-}" ] && [ -n "$SESSION_ID" ]; then
+  _last_cost=$(awk -F'\t' -v s="$SESSION_ID" '$2 == s { c = $4 } END { print c }' "$CC_STATUSLINE_TRACE" 2>/dev/null)
+  if [ "$_last_cost" != "$COST" ]; then
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$(date -Is)" "$SESSION_ID" "$MODEL_ID" "$COST" \
+      "$CUR_INPUT" "$CUR_OUTPUT" "$CACHE_READ" "$CACHE_WRITTEN" >> "$CC_STATUSLINE_TRACE"
+  fi
+fi
+
 # --- Token math ---
 TOTAL_TOKENS=$((TOTAL_INPUT + TOTAL_OUTPUT))
 TOTAL_TOKENS_FMT=$(fmt_num "$TOTAL_TOKENS")
@@ -137,16 +148,24 @@ for ((i=0; i<FILLED; i++)); do BAR="${BAR}="; done
 for ((i=0; i<EMPTY; i++)); do BAR="${BAR}-"; done
 
 # --- Elapsed time ---
+# Under an hour: 49m 38s. Under a day: 1h 0m. From a day: 1d, or 1d 5h when hours remain.
+fmt_duration() {
+  local s=$1
+  local d=$((s / 86400)) h=$(( (s % 86400) / 3600 )) m=$(( (s % 3600) / 60 ))
+  if [ "$d" -gt 0 ]; then
+    if [ "$h" -gt 0 ]; then printf '%dd %dh' "$d" "$h"; else printf '%dd' "$d"; fi
+  elif [ "$h" -gt 0 ]; then
+    printf '%dh %dm' "$h" "$m"
+  else
+    printf '%dm %02ds' "$m" "$((s % 60))"
+  fi
+}
 DURATION_S=$((DURATION_MS / 1000))
-MINS=$((DURATION_S / 60))
-SECS=$((DURATION_S % 60))
-ELAPSED=$(printf '%dm %02ds' "$MINS" "$SECS")
+ELAPSED=$(fmt_duration "$DURATION_S")
 
 # --- API time ---
 API_S=$((API_MS / 1000))
-API_MINS=$((API_S / 60))
-API_SECS=$((API_S % 60))
-API_ELAPSED=$(printf '%dm %02ds' "$API_MINS" "$API_SECS")
+API_ELAPSED=$(fmt_duration "$API_S")
 
 # --- Cost ---
 COST_FMT=$(printf '$%.2f' "$COST")
@@ -282,11 +301,12 @@ if [ "${CC_STATUSLINE_SAVINGS:-on}" != "off" ] && [ ! -e "$HOME/.claude/statusli
   [ -r "$_state" ] || _state="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/architekton/state/session-${SESSION_ID}.json"
   if [ -r "$_state" ]; then
     _saved=$(jq -r '.saved_usd // empty' "$_state" 2>/dev/null)
+    _base=$(jq -r '.baseline // "baseline"' "$_state" 2>/dev/null)
     if [ -n "$_saved" ]; then
       if awk -v s="$_saved" 'BEGIN{exit !(s >= 0)}'; then
-        SAVINGS_PLAIN=$(printf 'saved $%.2f' "$_saved"); SAVINGS_COLOR="${GREEN}${SAVINGS_PLAIN}${RESET}"
+        SAVINGS_PLAIN=$(printf 'vs %s saved $%.2f' "$_base" "$_saved"); SAVINGS_COLOR="${GREEN}${SAVINGS_PLAIN}${RESET}"
       else
-        SAVINGS_PLAIN=$(printf 'extra $%.2f' "${_saved#-}"); SAVINGS_COLOR="${RED}${SAVINGS_PLAIN}${RESET}"
+        SAVINGS_PLAIN=$(printf 'vs %s extra $%.2f' "$_base" "${_saved#-}"); SAVINGS_COLOR="${RED}${SAVINGS_PLAIN}${RESET}"
       fi
     fi
   fi
@@ -326,16 +346,31 @@ if [ -n "$PROJ_ROOT" ] && [ -d "$PROJ_ROOT" ]; then
     PROJ_VER="v${PROJ_VER}${PROJ_SHA:+"+$PROJ_SHA"}"
   fi
 fi
-if [ -n "$PROJ_VER" ]; then seg "$DIR $PROJ_VER"; else seg "$DIR"; fi
+# Name is the project the session started in and never changes. A " > " barrier then shows cwd:
+# relative below the project, absolute and red outside it (filesystem view, not project view).
+PROJ_NAME="${PROJ_ROOT##*/}"
+PROJ_LABEL="$PROJ_NAME${PROJ_VER:+ $PROJ_VER}"
+if [ "$CWD" = "$PROJ_ROOT" ]; then
+  seg "$PROJ_LABEL"
+elif [ -n "$PROJ_ROOT" ] && [ "${CWD#"$PROJ_ROOT"/}" != "$CWD" ]; then
+  seg "$PROJ_LABEL > ${CWD#"$PROJ_ROOT"/}"
+else
+  CWD_SHOWN="${CWD/#$HOME/\~}"
+  seg "$PROJ_LABEL > $CWD_SHOWN" "${WHITE}$PROJ_LABEL > ${RESET}${RED}${CWD_SHOWN}${RESET}"
+fi
 CTX_PLAIN="[${BAR}] ${PCT}% used, ${REMAINING_FMT} left of ${CTX_SIZE_FMT}"
 seg "$CTX_PLAIN" "${BAR_COLOR}[${BAR}]${RESET}${WHITE} ${PCT}% used, ${REMAINING_FMT} left of ${CTX_SIZE_FMT}${RESET}"
-seg "$COST_FMT" "${YELLOW}${COST_FMT}${RESET}"
-if [ -n "$SAVINGS_PLAIN" ]; then seg "$SAVINGS_PLAIN" "$SAVINGS_COLOR"; fi
+# Cost and savings share one segment so a row break cannot fall between them.
+COST_PLAIN="cost ${COST_FMT}"; COST_COLOR="${YELLOW}${COST_PLAIN}${RESET}"
+if [ -n "$SAVINGS_PLAIN" ]; then
+  seg "${COST_PLAIN} · ${SAVINGS_PLAIN}" "${COST_COLOR}${WHITE} · ${RESET}${SAVINGS_COLOR}"
+else
+  seg "$COST_PLAIN" "$COST_COLOR"
+fi
 if [ "$PCT" -ge "$WARN_PCT" ]; then seg ">${WARN_TOKENS_FMT}" "${RED}>${WARN_TOKENS_FMT}${RESET}"; fi
 if [ -n "$VIM_MODE" ]; then seg "[${VIM_MODE}]" "${MAGENTA}[${VIM_MODE}]${RESET}"; fi
-flush_segs
 
-# Group B: tokens, cache, timing, pricing, churn, clock
+# Group B continues the same stream, so a group-B value can share a row with group-A values.
 seg "tok: ${TOTAL_IN_FMT} in + ${TOTAL_OUT_FMT} out = ${TOTAL_TOKENS_FMT}" \
     "${WHITE}tok: ${GREEN}${TOTAL_IN_FMT} in${RESET}${WHITE} + ${YELLOW}${TOTAL_OUT_FMT} out${RESET}${WHITE} = ${TOTAL_TOKENS_FMT}${RESET}"
 seg "ctx ${CUR_IN_FMT} in + ${CUR_OUT_FMT} out"

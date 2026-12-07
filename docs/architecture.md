@@ -13,6 +13,8 @@ cc-statusline is one bash script that Claude Code runs to draw its statusline. I
 | Update | Fetches, applies new commits, smoke test, rolls back on failure, repairs the link | `update.sh` |
 | Shared functions | `smoke_test`, `link_is_current`, `install_link` | `lib/common.sh` |
 | Sample input | Fixed JSON used by the smoke test and by manual checks | `tests/sample-input.json` |
+| Cost trace check | Checks each cost step in a trace against its tokens and price | `tests/cost-trace-check.sh` |
+| Cost trace test | Fixed snapshots across a model switch, run through the check | `tests/cost-trace-test.sh` |
 | Arkitekton wrapper (other project) | Exports `ARKITEKTON_MODEL` and `ARKITEKTON_SOURCE` before it starts `claude` | `arkitekton/src/arkitekton/hooks/claude-wrapper.sh` |
 
 ## 3. Data flow
@@ -61,7 +63,7 @@ The wrapper exports `ARKITEKTON_MODEL` and `ARKITEKTON_SOURCE`. The script compa
 
 Each labelled value is one segment, for example `cache 1.0k w, 4.0k r (80.0%)`. The script keeps a plain-text copy of each segment to measure its length without color codes. It fills a row with segments, joined by ` | `. When the next segment would pass the row limit, it prints the row and starts a new one. A segment is never split. A segment wider than the window stays on one row and the terminal cuts it.
 
-There are two groups, and each group packs on its own:
+The segments form one stream, in order: group A first, then group B. A group-B value can share a row with group-A values. A resize re-packs the whole stream.
 
-- Group A: model, arkitekton indicator, version, session id, host, directory, context bar, cost, savings, warning flags. The savings value (`saved $N` or red `extra $N`) comes from a state file that arkitekton rewrites after every turn: `~/.claude/arkitekton/state/session-<session id>.json`.
+- Group A: model, arkitekton indicator, project name and version (fixed at the session's start directory), a ` > ` barrier with cwd (relative inside the project, absolute and red outside it), session id, host, context bar, cost, savings, warning flags. The savings value (`vs BASELINE saved $N` or red `vs BASELINE extra $N`) comes from a state file that arkitekton rewrites after every turn: `~/.claude/arkitekton/state/session-<session id>.json`.
 - Group B: tokens, context tokens, cache, up time, API time, tokens per second, price, line churn, clock.

@@ -7,7 +7,8 @@
 | `CC_STATUSLINE_COLS` | Environment | Forces the width used for wrapping. |
 | `CC_STATUSLINE_DEBUG=1` | Environment | Logs the detected width and its source to `~/.claude/statusline-debug.log`. |
 | `~/.claude/statusline-debug` | Empty file | Same as `CC_STATUSLINE_DEBUG=1`. Use it when you cannot change the environment. Delete the file when you are done. |
-| `CC_STATUSLINE_SAVINGS=off` | Environment | Hides the `saved $N` field. It shows what arkitekton saved this session against the baseline model, read from the state file arkitekton writes after every turn. `extra $N` in red means the session cost more than the baseline. |
+| `CC_STATUSLINE_TRACE=/path/file.tsv` | Environment | Appends one row each time the session cost changes: time, session, model, cost, last call tokens. Check the rows with `tests/cost-trace-check.sh`. Off by default. |
+| `CC_STATUSLINE_SAVINGS=off` | Environment | Hides the `· vs BASELINE saved $N` part after `cost $N`. BASELINE is the model named in the state file (for example `opus`). It shows what arkitekton saved this session against that model, read from the state file arkitekton writes after every turn. `vs BASELINE extra $N` in red means the session cost more than the baseline. |
 | `~/.claude/statusline-no-savings` | Empty file | Same as `CC_STATUSLINE_SAVINGS=off`. |
 | `WARN_PCT` | Top of the script | Context percent where the red `>NNNk` flag appears. Default 90. |
 | `BAR_WIDTH` | Script, bar section | Width of the context bar. Default 20. |
@@ -15,7 +16,7 @@
 
 ## 2. Extension points
 
-**Add a value.** Call `seg "plain text"` in group A or group B near the end of the script. It takes the plain text, and an optional second argument with the colored text. Start the text with a label. The plain text must match the colored text without the color codes, because the script measures it to decide where rows break.
+**Add a value.** Call `seg "plain text"` in group A or group B near the end of the script. Both groups share one stream, so the value lands wherever the packing puts it. It takes the plain text, and an optional second argument with the colored text. Start the text with a label. The plain text must match the colored text without the color codes, because the script measures it to decide where rows break.
 
 **Add a model price.** Add a `case` line in the pricing table. Put the specific model before the family line. The table gives dollars per million tokens, input then output.
 
@@ -25,7 +26,7 @@
 
 ## 3. Changing default behavior
 
-- To keep the statusline to one row, delete the second `flush_segs` call and move the group B `seg` lines into group A. Rows still wrap.
+- To keep the statusline to one row, use a very wide terminal or drop segments. Rows always wrap at a ` | ` divider.
 - To change the divider, edit `SEP_PLAIN` and `SEP_COLOR` together. They must have the same visible width.
 - To remove the arkitekton indicator, delete the `seg "$ARK_PLAIN" "$ARK_COLOR"` line.
 
