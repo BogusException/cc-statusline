@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The one command to update a host: grab the latest commits from origin, smoke-test them,
-# roll back if the test fails, and repair the statusline link if it is missing.
+# The one command to update a host: fetch the latest commits from origin, smoke-test them in
+# a scratch checkout, move this checkout forward only if the test passes, and repair the
+# statusline link if it is missing.
 set -euo pipefail
 
 main() {
@@ -18,18 +19,22 @@ main() {
   before="$(git rev-parse HEAD)"
 
   if [[ "$count" -gt 0 ]]; then
-    git pull --quiet --ff-only
+    # Smoke-test the new commits in a scratch checkout first. The statusline links into this
+    # checkout, so a bad commit must never land here: it would go live on the next redraw.
+    scratch="$(mktemp -d)" || exit 1
+    git worktree add --quiet --detach "$scratch/new" '@{u}'
+    if ! ( REPO="$scratch/new"; source "$scratch/new/lib/common.sh"; smoke_test ); then
+      git worktree remove --force "$scratch/new"; rm -rf "$scratch"
+      echo "smoke test failed on the new commits, not updating (still at ${before:0:7})" >&2
+      exit 1
+    fi
+    git worktree remove --force "$scratch/new"; rm -rf "$scratch"
+    git merge --quiet --ff-only '@{u}'
   fi
 
-  # Sourced after the pull so the helpers match the checkout that is now on disk.
+  # Sourced after the merge so the helpers match the checkout that is now on disk.
   REPO="$repo"
   source "$repo/lib/common.sh"
-
-  if [[ "$count" -gt 0 ]] && ! smoke_test; then
-    echo "smoke test failed after pull, rolling back to ${before:0:7}" >&2
-    git reset --quiet --hard "$before"
-    exit 1
-  fi
 
   if [[ "$count" -eq 0 ]]; then
     echo "Already up to date at $(git rev-parse --short HEAD)."

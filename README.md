@@ -28,7 +28,9 @@ Run `./update.sh` to update a host. That is the only command you need after the 
 | Name | Effect |
 |------|--------|
 | `CC_STATUSLINE_COLS` | Force the width used for wrapping. |
-| `CC_STATUSLINE_DEBUG=1` or file `~/.claude/statusline-debug` | Log the detected width and its source to `~/.claude/statusline-debug.log`. |
+| `CC_STATUSLINE_DEBUG=1` or file `~/.claude/statusline-debug` | Log the detected width and its source to `~/.claude/statusline-debug.log`. Any non-empty value turns it on. |
+| `CC_STATUSLINE_TRACE=/path/file.tsv` | Append a row each time the session cost changes. See `docs/customizing.md`. |
+| `CC_STATUSLINE_SAVINGS=off` or file `~/.claude/statusline-no-savings` | Hide the arkitekton savings label. |
 
 The width comes from the nearest ancestor process that owns a pts device. Claude Code gives the script no controlling terminal, and its `COLUMNS` value does not follow a resize.
 

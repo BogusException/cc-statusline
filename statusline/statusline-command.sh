@@ -34,6 +34,21 @@ eval "$(echo "$input" | jq -r '
   @sh "VIM_MODE=\(.vim.mode // "")"
 ' | tr '\n' ';')"
 
+# --- Validate values taken from the JSON ---
+# Numbers feed bash arithmetic, where a string such as a[$(cmd)] would run a command.
+# Anything that is not a plain number falls back to a safe default.
+_num() { [[ ${!1} =~ ^-?[0-9]+(\.[0-9]+)?([eE][-+]?[0-9]+)?$ ]] || printf -v "$1" '%s' "$2"; }
+_int() { [[ ${!1} =~ ^[0-9]+$ ]] || printf -v "$1" '%s' "$2"; }
+_num COST 0; _num PCT_RAW 0; _num REM_PCT_RAW 100
+for _v in DURATION_MS API_MS LINES_ADDED LINES_REMOVED CACHE_WRITTEN CACHE_READ CUR_INPUT CUR_OUTPUT TOTAL_INPUT TOTAL_OUTPUT; do
+  _int "$_v" 0
+done
+_int CTX_SIZE 200000; [ "$CTX_SIZE" -gt 0 ] || CTX_SIZE=200000
+# Text from the JSON, git, files and the host name is printed through printf %b, so a
+# backslash in it would be read as an escape sequence. Drop backslashes and control characters.
+clean() { local s=${1//\\/}; printf '%s' "${s//[[:cntrl:]]/}"; }
+MODEL_NAME=$(clean "$MODEL_NAME"); VERSION=$(clean "$VERSION"); VIM_MODE=$(clean "$VIM_MODE")
+
 # --- Real Claude Code version (JSON .version lags after `claude update`) ---
 for _pkg in "$HOME"/.nvm/versions/node/*/lib/node_modules/@anthropic-ai/claude-code/package.json; do
   [[ -f "$_pkg" ]] || continue
@@ -43,8 +58,11 @@ done
 
 # --- Derived values ---
 PCT=$(printf '%.0f' "$PCT_RAW")
-SESSION_SHORT="${SESSION_ID:0:8}"
-HOST=$(hostname -s 2>/dev/null || hostname)   # host this session runs on (evaluated live)
+# A percentage outside 0-100 would print a negative "left" count and a bar longer than the box.
+[ "$PCT" -lt 0 ] && PCT=0
+[ "$PCT" -gt 100 ] && PCT=100
+SESSION_SHORT=$(clean "${SESSION_ID:0:8}")
+HOST=$(clean "$(hostname -s 2>/dev/null || hostname)")   # host this session runs on (evaluated live)
 
 # --- Number formatting helper (28.9k, 1.2M) ---
 fmt_num() {
@@ -65,11 +83,12 @@ NOW=$(date '+%Y-%m-%d %H:%M:%S')
 # Specific version matches first; family fallbacks catch unversioned IDs.
 case "$MODEL_ID" in
   # -- Claude 5.x family --
-  *opus*5-5*|*opus-5-5*)       PRICE_IN="4.00";  PRICE_OUT="20.00" ;;
-  *opus*5*|*opus-5*)           PRICE_IN="5.00";  PRICE_OUT="25.00" ;;
-  *sonnet*5*|*sonnet-5*)       PRICE_IN="2.00";  PRICE_OUT="10.00" ;;
-  *fable*5*|*fable-5*)         PRICE_IN="10.00"; PRICE_OUT="50.00" ;;
-  *mythos*5*|*mythos-5*)       PRICE_IN="10.00"; PRICE_OUT="50.00" ;;
+  # "-5" must follow the family name, or 4.x IDs such as claude-sonnet-4-5 match too.
+  *opus-5-5*)                  PRICE_IN="4.00";  PRICE_OUT="20.00" ;;
+  *opus-5*)                    PRICE_IN="5.00";  PRICE_OUT="25.00" ;;
+  *sonnet-5*)                  PRICE_IN="2.00";  PRICE_OUT="10.00" ;;
+  *fable-5*)                   PRICE_IN="10.00"; PRICE_OUT="50.00" ;;
+  *mythos-5*)                  PRICE_IN="10.00"; PRICE_OUT="50.00" ;;
   # -- Claude 4.x family --
   *opus*4-8*|*opus-4-8*)       PRICE_IN="5.00";  PRICE_OUT="25.00" ;;
   *opus*4-7*|*opus-4-7*)       PRICE_IN="5.00";  PRICE_OUT="25.00" ;;
@@ -280,11 +299,12 @@ flush_segs() {
 # 0.9.0 the names were spelled ARCHITEKTON_*; both are read so a session started by an old wrapper
 # still shows. Unset means the session did not start through the wrapper. A model mismatch means
 # the user switched models mid-session.
-ARK_MODEL="${ARKITEKTON_MODEL:-${ARCHITEKTON_MODEL:-}}"
-ARK_SOURCE="${ARKITEKTON_SOURCE:-${ARCHITEKTON_SOURCE:-}}"
+ARK_MODEL=$(clean "${ARKITEKTON_MODEL:-${ARCHITEKTON_MODEL:-}}")
+ARK_SOURCE=$(clean "${ARKITEKTON_SOURCE:-${ARCHITEKTON_SOURCE:-}}")
 if [ -z "$ARK_MODEL" ]; then
   ARK_PLAIN="ark:off"; ARK_COLOR="${RED}${ARK_PLAIN}${RESET}"
-elif [[ "$MODEL_ID" == *"$ARK_MODEL"* || "$ARK_MODEL" == *"$MODEL_ID"* ]]; then
+# An empty MODEL_ID would match every ARK_MODEL, so it counts as a mismatch instead.
+elif [ -n "$MODEL_ID" ] && [[ "$MODEL_ID" == *"$ARK_MODEL"* || "$ARK_MODEL" == *"$MODEL_ID"* ]]; then
   ARK_PLAIN="ark:${ARK_MODEL}(${ARK_SOURCE:-?})"; ARK_COLOR="${GREEN}${ARK_PLAIN}${RESET}"
 else
   LIVE_FAMILY="${MODEL_NAME%% *}"
@@ -301,7 +321,7 @@ if [ "${CC_STATUSLINE_SAVINGS:-on}" != "off" ] && [ ! -e "$HOME/.claude/statusli
   [ -r "$_state" ] || _state="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/architekton/state/session-${SESSION_ID}.json"
   if [ -r "$_state" ]; then
     _saved=$(jq -r '.saved_usd // empty' "$_state" 2>/dev/null)
-    _base=$(jq -r '.baseline // "baseline"' "$_state" 2>/dev/null)
+    _base=$(clean "$(jq -r '.baseline // "baseline"' "$_state" 2>/dev/null)")
     if [ -n "$_saved" ]; then
       if awk -v s="$_saved" 'BEGIN{exit !(s >= 0)}'; then
         SAVINGS_PLAIN=$(printf 'vs %s saved $%.2f' "$_base" "$_saved"); SAVINGS_COLOR="${GREEN}${SAVINGS_PLAIN}${RESET}"
@@ -348,14 +368,16 @@ if [ -n "$PROJ_ROOT" ] && [ -d "$PROJ_ROOT" ]; then
 fi
 # Name is the project the session started in and never changes. A " > " barrier then shows cwd:
 # relative below the project, absolute and red outside it (filesystem view, not project view).
-PROJ_NAME="${PROJ_ROOT##*/}"
+PROJ_NAME=$(clean "${PROJ_ROOT##*/}")
+PROJ_VER=$(clean "$PROJ_VER")
 PROJ_LABEL="$PROJ_NAME${PROJ_VER:+ $PROJ_VER}"
 if [ "$CWD" = "$PROJ_ROOT" ]; then
-  seg "$PROJ_LABEL"
+  # No workspace in the JSON leaves the label empty; an empty segment would print a stray separator.
+  [ -n "$PROJ_LABEL" ] && seg "$PROJ_LABEL"
 elif [ -n "$PROJ_ROOT" ] && [ "${CWD#"$PROJ_ROOT"/}" != "$CWD" ]; then
-  seg "$PROJ_LABEL > ${CWD#"$PROJ_ROOT"/}"
+  seg "$PROJ_LABEL > $(clean "${CWD#"$PROJ_ROOT"/}")"
 else
-  CWD_SHOWN="${CWD/#$HOME/\~}"
+  CWD_SHOWN=$(clean "${CWD/#"$HOME"/\~}")
   seg "$PROJ_LABEL > $CWD_SHOWN" "${WHITE}$PROJ_LABEL > ${RESET}${RED}${CWD_SHOWN}${RESET}"
 fi
 CTX_PLAIN="[${BAR}] ${PCT}% used, ${REMAINING_FMT} left of ${CTX_SIZE_FMT}"
